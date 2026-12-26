@@ -48,6 +48,16 @@ export interface CapturedPieces {
   [Player.Gote]: PieceType[];
 }
 
+// 千日手判定用の局面履歴エントリ
+export interface PositionHistoryEntry {
+  // 盤面・持ち駒・手番から作る局面キー
+  key: string;
+  // この局面に至る手を指した側（初期局面・復元局面では null）
+  movedBy: Player | null;
+  // その手が王手だったか
+  gaveCheck: boolean;
+}
+
 export interface GameState {
   board: (Piece | null)[][];
   currentPlayer: Player;
@@ -57,6 +67,10 @@ export interface GameState {
   isCheckmate: boolean;
   isGameOver: boolean;
   winner: Player | null;
+  // 千日手による引き分け（旧保存データ互換のため optional）
+  isDraw?: boolean;
+  // 局面履歴（旧保存データには無いため optional。無い場合は現在局面から数え直す）
+  positionHistory?: PositionHistoryEntry[];
 }
 
 // 駒の日本語名

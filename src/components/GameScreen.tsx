@@ -262,8 +262,10 @@ const GameScreen: React.FC<GameScreenProps> = ({ gameMode, onBack }) => {
               ? '0 0 10px rgba(255,68,68,0.5)'
               : '0 0 10px rgba(255,215,0,0.3)',
           }}>
-            {displayedState.isCheckmate
-              ? `${displayedState.winner === Player.Sente ? '☗先手' : '☖後手'}の勝ち！`
+            {displayedState.isGameOver
+              ? (displayedState.winner
+                ? `${displayedState.winner === Player.Sente ? '☗先手' : '☖後手'}の勝ち！`
+                : '千日手で引き分け')
               : displayedState.isCheck
                 ? `${currentPlayerLabel}の番 — 王手！`
                 : `${currentPlayerLabel}の番`}
@@ -508,7 +510,7 @@ const GameScreen: React.FC<GameScreenProps> = ({ gameMode, onBack }) => {
               marginBottom: '8px',
               textShadow: '0 0 20px rgba(255,215,0,0.4)',
             }}>
-              詰み！
+              {gameState.isDraw ? '千日手' : gameState.isCheckmate ? '詰み！' : '終局'}
             </h2>
             <p style={{
               color: '#e8d5a8',
@@ -516,7 +518,9 @@ const GameScreen: React.FC<GameScreenProps> = ({ gameMode, onBack }) => {
               fontSize: '18px',
               marginBottom: '24px',
             }}>
-              {gameState.winner === Player.Sente ? '☗先手' : '☖後手'}の勝利
+              {gameState.winner
+                ? `${gameState.winner === Player.Sente ? '☗先手' : '☖後手'}の勝利`
+                : '引き分け'}
               <br />
               <span style={{ fontSize: '14px', color: '#a08050' }}>
                 {moveCount}手で決着
