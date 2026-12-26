@@ -3,8 +3,10 @@
 
 ## Setup
 
+Node.js 20.19 以降の 20 系、22.12 以降の 22 系、または 24 以降が必要です。
+
 ```bash
-npm install
+npm ci
 npm start
 ```
 
@@ -29,4 +31,4 @@ npm run build
    vercel --prod
    ```
 
-`vercel.json` は CRA の `build` 出力をそのまま配信し、SPA ルーティング用に `index.html` へ rewrite する設定です。
+`vercel.json` は Vite の `build` 出力を配信し、SPA ルーティング用に `index.html` へ rewrite する設定です。
