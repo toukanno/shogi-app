@@ -1,5 +1,6 @@
 import {
   PieceType, Player, Piece, Position, Move, GameState, CapturedPieces,
+  PositionHistoryEntry,
   PROMOTION_MAP, canPromote, getBaseType, isPromoted
 } from '../models/ShogiTypes';
 
@@ -42,20 +43,43 @@ export function createInitialBoard(): (Piece | null)[][] {
   return board;
 }
 
+// 局面キー（盤面＋持ち駒＋手番）。持ち駒は順序によらず同一視する。
+export function getPositionKey(
+  board: (Piece | null)[][],
+  capturedPieces: CapturedPieces,
+  currentPlayer: Player
+): string {
+  const boardPart = board
+    .map(row => row.map(cell => (cell ? `${cell.owner === Player.Sente ? 'S' : 'G'}:${cell.type}` : '.')).join(','))
+    .join('/');
+  const handPart = [Player.Sente, Player.Gote]
+    .map(player => [...capturedPieces[player]].sort().join(','))
+    .join('|');
+  return `${currentPlayer}#${boardPart}#${handPart}`;
+}
+
 // 初期状態の生成
 export function createInitialState(): GameState {
+  const board = createInitialBoard();
+  const capturedPieces: CapturedPieces = {
+    [Player.Sente]: [],
+    [Player.Gote]: [],
+  };
   return {
-    board: createInitialBoard(),
+    board,
     currentPlayer: Player.Sente,
-    capturedPieces: {
-      [Player.Sente]: [],
-      [Player.Gote]: [],
-    },
+    capturedPieces,
     moveHistory: [],
     isCheck: false,
     isCheckmate: false,
     isGameOver: false,
     winner: null,
+    isDraw: false,
+    positionHistory: [{
+      key: getPositionKey(board, capturedPieces, Player.Sente),
+      movedBy: null,
+      gaveCheck: false,
+    }],
   };
 }
 
@@ -345,9 +369,9 @@ export function executeMove(state: GameState, move: Move): GameState {
     }
   }
 
-  // 駒を取る
+  // 駒を取る（王将を取る手は合法手ではないため、万一渡されても持ち駒には入れない）
   const captured = newBoard[move.to.row][move.to.col];
-  if (captured) {
+  if (captured && captured.type !== PieceType.King) {
     const baseType = getBaseType(captured.type);
     newCaptured[move.piece.owner].push(baseType);
   }
@@ -362,10 +386,51 @@ export function executeMove(state: GameState, move: Move): GameState {
   const nextPlayer = state.currentPlayer === Player.Sente ? Player.Gote : Player.Sente;
   const check = isInCheck(newBoard, nextPlayer);
 
-  // 詰みチェック（簡易版）
-  let checkmate = false;
-  if (check) {
-    checkmate = isCheckmated(newBoard, nextPlayer, newCaptured);
+  // 終局チェック: 王手でなくても合法手が一つもなければ手番側の負け
+  const noLegalMoves = isCheckmated(newBoard, nextPlayer, newCaptured);
+  const checkmate = check && noLegalMoves;
+
+  // 千日手チェック: 同一局面（盤面・持ち駒・手番）が4回現れたら終局。
+  // 旧保存データ等で履歴が無い場合は、現在局面を1回目として数え直す。
+  const previousHistory: PositionHistoryEntry[] = state.positionHistory ?? [{
+    key: getPositionKey(state.board, state.capturedPieces, state.currentPlayer),
+    movedBy: null,
+    gaveCheck: state.isCheck,
+  }];
+  const newKey = getPositionKey(newBoard, newCaptured, nextPlayer);
+  const positionHistory: PositionHistoryEntry[] = [
+    ...previousHistory,
+    { key: newKey, movedBy: state.currentPlayer, gaveCheck: check },
+  ];
+
+  let isDraw = false;
+  let repetitionWinner: Player | null = null;
+  let repetitionGameOver = false;
+  if (!noLegalMoves) {
+    const occurrenceIndices: number[] = [];
+    positionHistory.forEach((entry, index) => {
+      if (entry.key === newKey) occurrenceIndices.push(index);
+    });
+    if (occurrenceIndices.length >= 4) {
+      repetitionGameOver = true;
+      // 繰り返し区間（1回目の出現以降の手）で一方だけが全ての自手で
+      // 王手をかけていた場合は、連続王手の千日手としてその側の負け。
+      const intervalStart = occurrenceIndices[occurrenceIndices.length - 4];
+      const intervalMoves = positionHistory.slice(intervalStart + 1);
+      const alwaysChecked = (player: Player): boolean => {
+        const ownMoves = intervalMoves.filter(entry => entry.movedBy === player);
+        return ownMoves.length > 0 && ownMoves.every(entry => entry.gaveCheck);
+      };
+      const senteAlwaysChecked = alwaysChecked(Player.Sente);
+      const goteAlwaysChecked = alwaysChecked(Player.Gote);
+      if (senteAlwaysChecked && !goteAlwaysChecked) {
+        repetitionWinner = Player.Gote;
+      } else if (goteAlwaysChecked && !senteAlwaysChecked) {
+        repetitionWinner = Player.Sente;
+      } else {
+        isDraw = true;
+      }
+    }
   }
 
   return {
@@ -375,12 +440,14 @@ export function executeMove(state: GameState, move: Move): GameState {
     moveHistory: [...state.moveHistory, { ...move, captured: captured || undefined }],
     isCheck: check,
     isCheckmate: checkmate,
-    isGameOver: checkmate,
-    winner: checkmate ? state.currentPlayer : null,
+    isGameOver: noLegalMoves || repetitionGameOver,
+    winner: noLegalMoves ? state.currentPlayer : repetitionWinner,
+    isDraw,
+    positionHistory,
   };
 }
 
-// 詰みチェック（盤面のみ、持ち駒なし - 打ち歩詰め判定用）
+// 合法手が一つもないかチェック（詰み・行き場なし・打ち歩詰め判定用）
 function isCheckmatedOnBoard(
   board: (Piece | null)[][],
   player: Player,
@@ -393,6 +460,9 @@ function isCheckmatedOnBoard(
       if (piece && piece.owner === player) {
         const moves = getValidMoves(board, { row, col }, piece);
         for (const move of moves) {
+          // 王将を取る手は合法手ではない
+          const target = board[move.row][move.col];
+          if (target && target.type === PieceType.King) continue;
           const testBoard = cloneBoard(board);
           testBoard[row][col] = null;
           testBoard[move.row][move.col] = piece;
@@ -420,7 +490,7 @@ function isCheckmatedOnBoard(
   return true;
 }
 
-// 詰みチェック（フル版）
+// 合法手なしチェック（フル版）
 function isCheckmated(
   board: (Piece | null)[][],
   player: Player,
@@ -429,7 +499,9 @@ function isCheckmated(
   return isCheckmatedOnBoard(board, player, captured);
 }
 
-// 合法手かチェック（自玉が王手にならないか）
+// 合法手かチェック（王将を取る手でなく、自玉が王手にならないか）
+// getValidMoves は王手判定のため王将のマスも返すので、ここで除外する。
+// AI の generateAllMoves と UI の移動先フィルタはどちらもこの関数を通る。
 export function isLegalMove(
   board: (Piece | null)[][],
   from: Position | null,
@@ -437,6 +509,9 @@ export function isLegalMove(
   piece: Piece,
   promoted: boolean = false
 ): boolean {
+  const target = board[to.row][to.col];
+  if (target && target.type === PieceType.King) return false;
+
   const testBoard = cloneBoard(board);
 
   if (from) {
@@ -552,8 +627,9 @@ function moveOrderScore(state: GameState, move: Move): number {
 
 // 位置評価（AI視点での静的評価値）
 function evaluatePosition(state: GameState, aiPlayer: Player): number {
-  // 詰みは末端で特別扱い
-  if (state.isCheckmate) {
+  // 終局（詰み・行き場なし・千日手）は末端で特別扱い
+  if (state.isGameOver) {
+    if (!state.winner) return 0; // 千日手の引き分け
     return state.winner === aiPlayer ? MATE_SCORE : -MATE_SCORE;
   }
 
@@ -616,9 +692,12 @@ function negamax(
     return sign * evaluatePosition(state, aiPlayer);
   }
 
-  if (state.isCheckmate) {
-    // 手番側が詰まされている = 手番側の負け
-    return -(MATE_SCORE - (10 - depth));
+  if (state.isGameOver) {
+    if (!state.winner) return 0; // 千日手の引き分け
+    // 通常は手番側の負けだが、連続王手の千日手では指した側が負けるため
+    // 手番側が勝者になる場合もある
+    const mateValue = MATE_SCORE - (10 - depth);
+    return state.winner === state.currentPlayer ? mateValue : -mateValue;
   }
 
   if (depth === 0) {
@@ -647,6 +726,7 @@ function negamax(
 
 // AIの手を取得（反復深化 + αβ探索）
 export function getAIMove(state: GameState): Move | null {
+  if (state.isGameOver) return null;
   const aiPlayer = state.currentPlayer;
   const rootMoves = generateAllMoves(state);
   if (rootMoves.length === 0) return null;
