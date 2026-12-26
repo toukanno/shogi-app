@@ -4,20 +4,20 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-将棋マスターズ — a Japanese shogi (Japanese chess) single-page app. Create React App (react-scripts 5) + TypeScript + React 19. All UI strings and code comments are in Japanese; preserve that convention when editing.
+将棋マスターズ — a Japanese shogi (Japanese chess) single-page app built with Vite, TypeScript and React 19. All UI strings and code comments are in Japanese; preserve that convention when editing.
 
 ## Common Commands
 
 - `npm install` — install dependencies.
-- `npm start` — run CRA dev server (defaults to http://localhost:3000).
-- `npm test` — Jest in watch mode. CI uses `CI=true npm test` for single-run mode.
+- `npm start` — run the Vite dev server (defaults to http://localhost:3000).
+- `npm test` — Vitest in watch mode. CI uses `CI=true npm test` for single-run mode.
 - Run a single test file: `CI=true npm test -- src/App.test.tsx`
 - Run a single test name: `CI=true npm test -- -t "renders main menu with title"`
 - `npm run build` — production build into `build/`.
 - Deploy: `vercel --prod` (config in `vercel.json` — SPA rewrite of everything to `/index.html`).
 - CI: `.github/workflows/ci.yml` runs `npm ci && CI=true npm test && npm run build` on pushes/PRs to `main`.
 
-Do **not** run `npm run eject`.
+Vite uses `web/index.html` for the React app. GitHub Pages serves the standalone root `index.html`.
 
 ## Architecture
 
@@ -65,4 +65,4 @@ Two-screen SPA with no router: `src/App.tsx` holds a `'menu' | 'game'` state and
 - **TypeScript is strict** (`tsconfig.json`). Prefer discriminated unions and the existing enums over string literals.
 - **Tests live in `src/App.test.tsx`** and cover both UI (React Testing Library) and the `ShogiLogic` rules engine. Add new rule tests to the existing `describe` blocks there unless the file gets unwieldy.
 - **Japanese in source is intentional** — piece names, labels, comments, and commit-adjacent docs are written in Japanese. Don't translate existing strings.
-- **ESLint** uses CRA defaults (`react-app`, `react-app/jest`); there is no separate lint script — warnings surface in `npm start` / `npm run build`.
+- **Type checking** runs before the Vite production build.
